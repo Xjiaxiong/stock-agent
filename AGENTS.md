@@ -2,25 +2,10 @@
 
 给 AI 编码助手看的仓库约定（人看的说明在 [README.md](README.md)、[market/README.md](market/README.md)）。
 
-## 网络访问：链接打不开时，先试本机代理
+## 网络访问
 
-本机（macOS）常驻 **Clash Verge / mihomo**，HTTP/HTTPS 混合代理端口 **`127.0.0.1:7897`**。
-终端直连外网经常失败（`curl` 返回 `000`、`Operation not permitted`、或长时间超时）。
-
-**遇到"链接访问不了"按这个顺序处理，不要直接放弃：**
-
-1. 确认代理在跑：`lsof -nP -iTCP:7897 -sTCP:LISTEN`（进程名 `verge-mihomo`）
-2. curl 走代理重试：
-   `curl -x http://127.0.0.1:7897 -sS -m 30 -w "\n[http %{http_code} %{time_total}s]\n" https://example.com`
-3. Python 脚本（urllib / requests / httpx 都认这两个变量）：
-   `https_proxy=http://127.0.0.1:7897 http_proxy=http://127.0.0.1:7897 .venv/bin/python xxx.py`
-4. git 推送 / 拉取失败：
-   `git -c http.proxy=http://127.0.0.1:7897 push origin main`
-5. 代理没在跑、或走了代理仍失败 → **直接告诉用户"已尝试本机代理仍失败"并贴出报错原文**，
-   不要反复重试浪费时间。
-
-反向约定：访问本机服务（`127.0.0.1:8000` 后端 / `127.0.0.1:3000` 前端）**不要**走代理，直连即可；
-必要时加 `NO_PROXY='*'`。`*.vercel.app` 域名在本机网络下必须经代理才能访问。
+链接探测默认走本机代理 `127.0.0.1:7897`（Clash Verge / mihomo），完整规则见全局
+`~/.codex/AGENTS.md`。访问本机服务（`:8000` 后端 / `:3000` 前端）不要走代理。
 
 ## 常用命令
 
