@@ -69,6 +69,7 @@ frontend/         Next.js 前端
   scripts/card-audit.py 卡片排版自检（无头 Chrome 渲染 + 包围盒碰撞检测）
 tests/            pytest 用例（纯函数，不联网，秒级跑完）
 mcp-server/       MCP 学习模块：FastMCP Server + client + agent
+rag/              复盘报告检索：切块 / BM25 / 引用 / 评测
 day1/ ~ day5/     7 天学习模块（Tool Calling / 记忆 / LangGraph / MCP）
 ```
 
@@ -160,6 +161,8 @@ cd frontend && pnpm dev    # /analysis 个股研究，/daily 每日复盘
 | `POST` | `/api/analysis` | 个股研究，SSE 推 7 节点进度，最后一条是 `report` |
 | `POST` | `/api/daily-review` | 每日复盘，SSE：`meta`（这次用了哪一天）→ `progress`×3 → `report`（Markdown + card） |
 | `GET` | `/api/daily-review/latest` | 当前可复盘的最新交易日（避免默认填成还没有数据的今天） |
+| `POST` | `/api/rag/query` | 追问历史复盘，返回抽取式答案 + 引用原文 / 字符区间 |
+| `GET` | `/api/rag/stats` | RAG 索引状态：块数、报告数、日期、章节 |
 | `GET` | `/api/metrics` | LLM 调用次数、成功率、平均 / 最慢耗时、token、最近几次调用 |
 | `GET` | `/health` | 健康检查 |
 
@@ -182,6 +185,18 @@ snapshot（采集盘面数据）→ indicators（计算情绪与板块指标）�
 
 指标口径（封板率、板块强度、核心龙头、特征词等）统一写在
 [`market/README.md`](market/README.md)，本文件不重复。
+
+### RAG 追问（P0-1）
+
+`market/reports/*.md` 会按章节切成带字符偏移的块，用纯 Python BM25 检索；
+后端默认返回“原文句子 + `[n]` 引用”，前端 `/daily` 底部可展开引用原文。
+当前 15 份报告、206 个块、21 条自建评测集的 Hit@5 / Recall@5 均为 100%，
+详细口径、失败案例和运行命令见 [`rag/README.md`](rag/README.md)。
+
+```bash
+.venv/bin/python -m rag.ingest --rebuild
+.venv/bin/python -m rag.eval_rag --rebuild
+```
 
 ## 9. 分享卡片
 

@@ -14,6 +14,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import AgentProgress from "@/components/AgentProgress";
+import RagFollowUp from "@/components/RagFollowUp";
 import ReportView from "@/components/ReportView";
 import ShareCard from "@/components/ShareCard";
 import {
@@ -191,6 +192,8 @@ export default function DailyPage() {
       {card && <ShareCard data={card} />}
 
       {report && <ReportView report={report} />}
+
+      <RagFollowUp currentDate={dataDate || date} />
     </main>
   );
 }

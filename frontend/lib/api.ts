@@ -94,6 +94,34 @@ export type LatestTradeDate = {
   today?: string;
 };
 
+/** RAG 引用：每个编号对应报告里的一段原文。 */
+export type RagCitation = {
+  id: number;
+  chunk_id: string;
+  trade_date: string;
+  section: string;
+  quote: string;
+  text: string;
+  source_path: string;
+  char_start: number;
+  char_end: number;
+};
+
+export type RagAnswer = {
+  question: string;
+  answer: string;
+  answerable: boolean;
+  mode: "extractive" | "llm" | "insufficient";
+  citations: RagCitation[];
+  check: {
+    used_ids: number[];
+    invalid_ids: number[];
+    sentence_count: number;
+    cited_sentence_count: number;
+    citation_coverage: number;
+  };
+};
+
 /**
  * 每日复盘的阶段定义。
  *
@@ -217,4 +245,34 @@ export async function streamDailyReview(
     signal,
   });
   await readSSE<DailyReviewEvent>(res, onEvent);
+}
+
+/**
+ * 向历史复盘报告提问。
+ *
+ * 后端默认返回抽取式答案：每个结论后面带 [1] 这样的引用编号，
+ * 前端用 citations 里的原文片段做溯源。
+ */
+export async function askDailyReport(
+  question: string,
+  signal?: AbortSignal,
+  topK = 5,
+): Promise<RagAnswer> {
+  const res = await fetch(`${API_BASE}/api/rag/query`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question, top_k: topK }),
+    signal,
+  });
+  if (!res.ok) {
+    let detail = `请求失败：HTTP ${res.status}`;
+    try {
+      const body = (await res.json()) as { detail?: string; reason?: string };
+      detail = body.detail || body.reason || detail;
+    } catch {
+      // 保留 HTTP 状态，避免错误处理本身再抛一次
+    }
+    throw new Error(detail);
+  }
+  return (await res.json()) as RagAnswer;
 }

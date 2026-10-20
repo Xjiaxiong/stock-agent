@@ -1,0 +1,191 @@
+[
+  {
+    "id": "same-day-metrics-1016",
+    "type": "fact",
+    "question": "2026-10-16 的市场阶段、封板率和最高板分别是多少？",
+    "gold": [
+      {"trade_date": "2026-10-16", "section": "概览", "contains": "市场阶段：分化期"},
+      {"trade_date": "2026-10-16", "section": "今日盘面数据", "contains": "封板率 54.63%"},
+      {"trade_date": "2026-10-16", "section": "概览", "contains": "最高板11板"}
+    ],
+    "answerable": true
+  },
+  {
+    "id": "uptrend-reason-0921",
+    "type": "reasoning",
+    "question": "2026-09-21 为什么判断为主升期？",
+    "gold": [
+      {"trade_date": "2026-09-21", "section": "概览", "contains": "封板率80.47%"}
+    ],
+    "answerable": true
+  },
+  {
+    "id": "seal-rate-0917",
+    "type": "fact",
+    "question": "2026-09-17 的封板率和炸板数是多少？",
+    "gold": [
+      {"trade_date": "2026-09-17", "section": "今日盘面数据", "contains": "封板率 70.15%"}
+    ],
+    "answerable": true
+  },
+  {
+    "id": "highest-board-1016",
+    "type": "fact",
+    "question": "2026-10-16 的最高板是哪只股票，属于什么方向？",
+    "gold": [
+      {"trade_date": "2026-10-16", "section": "热点板块", "contains": "**新华传媒**（复牌 · 11板"}
+    ],
+    "answerable": true
+  },
+  {
+    "id": "highest-board-number-1016",
+    "type": "fact",
+    "question": "2026-10-16 最高几板？",
+    "gold": [
+      {"trade_date": "2026-10-16", "section": "今日盘面数据", "contains": "最高 11 板"}
+    ],
+    "answerable": true
+  },
+  {
+    "id": "low-altitude-1016",
+    "type": "reasoning",
+    "question": "2026-10-16 低空经济板块的持续性和风险是什么？",
+    "gold": [
+      {"trade_date": "2026-10-16", "section": "热点板块", "contains": "低空经济**（强）"}
+    ],
+    "answerable": true
+  },
+  {
+    "id": "divergence-0924",
+    "type": "reasoning",
+    "question": "2026-09-24 为什么是分化期？",
+    "gold": [
+      {"trade_date": "2026-09-24", "section": "概览", "contains": "上涨占比仅19.04%"}
+    ],
+    "answerable": true
+  },
+  {
+    "id": "risks-0929",
+    "type": "reasoning",
+    "question": "2026-09-29 的主要风险有哪些？",
+    "gold": [
+      {"trade_date": "2026-09-29", "section": "风险提示", "contains": "赚钱效应仅28.57%"}
+    ],
+    "answerable": true
+  },
+  {
+    "id": "position-1012",
+    "type": "fact",
+    "question": "2026-10-12 建议的仓位和操作手法是什么？",
+    "gold": [
+      {"trade_date": "2026-10-12", "section": "操作手法", "contains": "建议仓位：3-4"}
+    ],
+    "answerable": true
+  },
+  {
+    "id": "conclusion-1008",
+    "type": "reasoning",
+    "question": "2026-10-08 的结论是什么？",
+    "gold": [
+      {"trade_date": "2026-10-08", "section": "结论", "contains": "明天以低吸固态电池"}
+    ],
+    "answerable": true
+  },
+  {
+    "id": "compare-seal-0916-0917",
+    "type": "comparison",
+    "question": "比较 2026-09-16 和 2026-09-17 的封板率",
+    "gold": [
+      {"trade_date": "2026-09-16", "section": "今日盘面数据", "contains": "封板率 89%"},
+      {"trade_date": "2026-09-17", "section": "今日盘面数据", "contains": "封板率 70.15%"}
+    ],
+    "answerable": true
+  },
+  {
+    "id": "uptrend-days",
+    "type": "metadata",
+    "question": "哪些交易日把市场阶段判断为主升期？",
+    "gold": [
+      {"trade_date": "2026-09-21", "section": "概览", "contains": "市场阶段：主升期"}
+    ],
+    "answerable": true
+  },
+  {
+    "id": "stale-0921",
+    "type": "reasoning",
+    "question": "2026-09-21 的涨跌分布数据为什么不能直接用？",
+    "gold": [
+      {"trade_date": "2026-09-21", "section": "情绪与赚钱效应", "contains": "is_stale=true"}
+    ],
+    "answerable": true
+  },
+  {
+    "id": "seal-rate-1009",
+    "type": "fact",
+    "question": "2026-10-09 的封板率和炸板数是多少？",
+    "gold": [
+      {"trade_date": "2026-10-09", "section": "今日盘面数据", "contains": "封板率 84.71%"}
+    ],
+    "answerable": true
+  },
+  {
+    "id": "risks-1016",
+    "type": "reasoning",
+    "question": "2026-10-16 的主要风险有哪些？",
+    "gold": [
+      {"trade_date": "2026-10-16", "section": "风险提示", "contains": "追高承接力弱"}
+    ],
+    "answerable": true
+  },
+  {
+    "id": "continuation-0922",
+    "type": "fact",
+    "question": "2026-09-22 昨日涨停股的延续率是多少？",
+    "gold": [
+      {"trade_date": "2026-09-22", "section": "今日盘面数据", "contains": "延续率 23.3%"}
+    ],
+    "answerable": true
+  },
+  {
+    "id": "compare-stage-0924-0928",
+    "type": "comparison",
+    "question": "2026-09-24 和 2026-09-28 的市场阶段分别是什么？",
+    "gold": [
+      {"trade_date": "2026-09-24", "section": "概览", "contains": "市场阶段：分化期"},
+      {"trade_date": "2026-09-28", "section": "概览", "contains": "市场阶段：退潮期"}
+    ],
+    "answerable": true
+  },
+  {
+    "id": "style-1016",
+    "type": "fact",
+    "question": "2026-10-16 的市场风格是什么？",
+    "gold": [
+      {"trade_date": "2026-10-16", "section": "市场风格", "contains": "**结构性**"}
+    ],
+    "answerable": true
+  },
+  {
+    "id": "sectors-1009",
+    "type": "fact",
+    "question": "2026-10-09 的强势板块有哪些？",
+    "gold": [
+      {"trade_date": "2026-10-09", "section": "热点板块", "contains": "固态电池"}
+    ],
+    "answerable": true
+  },
+  {
+    "id": "unanswerable-northbound",
+    "type": "unanswerable",
+    "question": "2026-10-16 北向资金净流入多少？",
+    "gold": [],
+    "answerable": false
+  },
+  {
+    "id": "unanswerable-policy",
+    "type": "unanswerable",
+    "question": "2026-10-16 央行降准了多少个基点？",
+    "gold": [],
+    "answerable": false
+  }
+]

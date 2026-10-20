@@ -17,6 +17,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # 所以这里不写死一个路径，而是按"标准布局 → 环境变量 → 工作目录"逐个找，
 # 找不到时把"找过哪些位置"记下来，接口会把它一起返回，便于线上定位。
 _HERE_DIR = os.path.dirname(os.path.abspath(__file__))
+_ROOT_DIR = os.path.dirname(_HERE_DIR)
+if _ROOT_DIR not in sys.path:
+    sys.path.insert(0, _ROOT_DIR)
 
 
 def _market_candidates() -> list:
@@ -182,6 +185,12 @@ class DailyReviewRequest(BaseModel):
     fresh: bool = False  # 是否重新采集盘面快照
 
 
+class RagQueryRequest(BaseModel):
+    question: str
+    top_k: int = 5
+    use_llm: bool = False
+
+
 def run_daily_review(trade_date: str, fresh: bool):
     """同步生成器：逐步产出复盘进度与最终报告。"""
     if not MARKET_AVAILABLE:
@@ -257,6 +266,91 @@ def daily_review(req: DailyReviewRequest):
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+# ---------- RAG：复盘报告追问 ----------
+_RAG_RETRIEVER = None
+_RAG_ERROR = ""
+
+
+def _get_rag_retriever():
+    """懒加载检索器：没装索引或部署里没有报告时，不影响其它接口。"""
+    global _RAG_RETRIEVER, _RAG_ERROR
+    if _RAG_RETRIEVER is not None:
+        return _RAG_RETRIEVER
+    try:
+        from rag.retriever import default_retriever
+
+        _RAG_RETRIEVER = default_retriever()
+        if getattr(_RAG_RETRIEVER, "total", 0) == 0:
+            _RAG_RETRIEVER = None
+            _RAG_ERROR = "没有可检索的复盘报告（market/reports/*.md）"
+            return None
+        _RAG_ERROR = ""
+        return _RAG_RETRIEVER
+    except Exception as exc:
+        _RAG_ERROR = str(exc)
+        return None
+
+
+@app.get("/api/rag/stats")
+def rag_stats():
+    retriever = _get_rag_retriever()
+    if retriever is None:
+        return {
+            "available": False,
+            "reason": _RAG_ERROR,
+            "hint": "本地需要 market/reports/*.md；先运行 python -m rag.ingest --rebuild",
+        }
+    from rag.ingest import stats
+
+    return {"available": True, **stats(retriever.chunks)}
+
+
+@app.post("/api/rag/query")
+def rag_query(req: RagQueryRequest):
+    question = (req.question or "").strip()
+    if not question:
+        return JSONResponse(status_code=400, content={"detail": "问题不能为空"})
+    retriever = _get_rag_retriever()
+    if retriever is None:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": "检索模块不可用",
+                "reason": _RAG_ERROR,
+                "hint": "本地需要 market/reports/*.md；先运行 python -m rag.ingest --rebuild",
+            },
+        )
+
+    from rag.qa import answer_question
+
+    llm_call = None
+    if req.use_llm:
+        try:
+            import llm_client
+
+            def llm_call(messages: list[dict]) -> str:
+                return llm_client.call(
+                    messages, source="rag_qa", max_tokens=1200, timeout=120
+                )
+        except Exception as exc:
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "LLM 不可用", "reason": str(exc)},
+            )
+
+    try:
+        result = answer_question(
+            question, retriever, top_k=max(1, min(req.top_k, 10)), llm_call=llm_call
+        )
+        # retrieved 只用于调试；接口只返回答案和引用，避免把 5 个完整块重复发给前端。
+        result.pop("retrieved", None)
+        return result
+    except Exception as exc:
+        return JSONResponse(
+            status_code=500, content={"detail": "检索失败", "reason": str(exc)}
+        )
 
 
 # ---------- 兜底：任何没匹配上的路径都自报"我收到了什么" ----------

@@ -24,3 +24,4 @@ docs/
 logs/
 market/logs/
 .pytest_cache/
+rag/index/

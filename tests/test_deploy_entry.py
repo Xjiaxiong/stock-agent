@@ -37,6 +37,8 @@ def test_entry_exposes_fastapi_app_with_all_routes():
         "/api/analysis",
         "/api/daily-review",
         "/api/daily-review/latest",
+        "/api/rag/query",
+        "/api/rag/stats",
         "/api/metrics",
     } <= routes
 
@@ -151,6 +153,34 @@ def test_diagnostics_endpoint_available():
 
     assert response.status_code == 200
     assert "candidates" in response.json()["market"]
+
+
+def test_rag_stats_endpoint_reports_local_corpus():
+    from fastapi.testclient import TestClient
+
+    server = load_server()
+    body = TestClient(server.app).get("/api/rag/stats").json()
+
+    assert body["available"] is True
+    assert body["reports"] >= 1
+    assert body["chunks"] >= body["reports"]
+
+
+def test_rag_query_returns_answer_and_citations():
+    from fastapi.testclient import TestClient
+
+    server = load_server()
+    response = TestClient(server.app).post(
+        "/api/rag/query",
+        json={"question": "2026-10-16 的市场阶段、封板率和最高板分别是多少？"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["answerable"] is True
+    assert body["citations"]
+    assert body["check"]["citation_coverage"] == 1.0
+    assert "retrieved" not in body
 
 
 def test_unknown_route_echoes_received_path():
