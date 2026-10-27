@@ -70,6 +70,7 @@ frontend/         Next.js 前端
 tests/            pytest 用例（纯函数，不联网，秒级跑完）
 mcp-server/       MCP 学习模块：FastMCP Server + client + agent
 rag/              复盘报告检索：切块 / BM25 / 引用 / 评测
+agent_core/       手写 Agent Loop：工具注册 / 循环 / 终止 / 错误回填 / trace
 day1/ ~ day5/     7 天学习模块（Tool Calling / 记忆 / LangGraph / MCP）
 ```
 
@@ -134,7 +135,7 @@ cd frontend && pnpm dev    # /analysis 个股研究，/daily 每日复盘
 
 ```bash
 .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest   # 30 个用例：指标公式、板别判定、龙头排序、报告/卡片契约、事实校验
+.venv/bin/python -m pytest   # 67 个用例：指标公式、报告/卡片契约、RAG 检索、Agent Loop、事实校验
 ```
 
 ## 7. 环境变量
@@ -198,6 +199,17 @@ snapshot（采集盘面数据）→ indicators（计算情绪与板块指标）�
 .venv/bin/python -m rag.eval_rag --rebuild
 ```
 
+### 手写 Agent Loop（P0-2）
+
+`agent_core/` 不依赖 LangGraph/LangChain，显式实现工具注册、消息循环、
+终止条件、错误回填和 JSONL trace；本地 demo 可离线运行：
+
+```bash
+.venv/bin/python -m agent_core --date 2026-10-16
+```
+
+结构、终止条件和测试说明见 [`agent_core/README.md`](agent_core/README.md)。
+
 ## 9. 分享卡片
 
 复盘结果会同时生成一张 Canvas 卡片（1080 宽、2 倍图，高度随内容自适应），
@@ -216,7 +228,7 @@ snapshot（采集盘面数据）→ indicators（计算情绪与板块指标）�
 
 | 手段 | 位置 | 覆盖什么 |
 | --- | --- | --- |
-| 单元测试 | `tests/`（30 用例） | 指标公式、板别判定、同链合并与龙头排序、报告/卡片字段契约、事实校验、用量汇总 |
+| 单元测试 | `tests/`（67 用例） | 指标公式、报告/卡片字段契约、RAG 检索与引用、Agent Loop 终止/错误回填、事实校验、用量汇总 |
 | CI | `.github/workflows/ci.yml` | push / PR 跑 pytest + 前端 `tsc --noEmit` + `eslint` |
 | 数字校验 | `market/verify.py` | LLM 正文里的盘面数字必须能在快照中复现（阈值型表述除外） |
 | 用量观测 | `market/llm_client.py`、`GET /api/metrics` | 调用次数、成功率、耗时、token、失败原因 |

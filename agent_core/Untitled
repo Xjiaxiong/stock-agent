@@ -1,0 +1,8 @@
+.venv/bin/python -m agent_core.examples.max_steps_demo
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/Users/xuJiaXiong/Desktop/LEARN/self-projects/stock-agent/agent_core/examples/max_steps_demo.py", line 75, in <module>
+    main()
+  File "/Users/xuJiaXiong/Desktop/LEARN/self-projects/stock-agent/agent_core/examples/max_steps_demo.py", line 59, in main
+    assert result.tool_calls == 3
