@@ -6,6 +6,7 @@
 import json
 import os
 import sys
+import time
 import uuid
 from datetime import datetime
 
@@ -191,6 +192,11 @@ class RagQueryRequest(BaseModel):
     use_llm: bool = False
 
 
+class AgentRunRequest(BaseModel):
+    message: str
+    mode: str = "demo"  # demo / live
+
+
 def run_daily_review(trade_date: str, fresh: bool):
     """同步生成器：逐步产出复盘进度与最终报告。"""
     if not MARKET_AVAILABLE:
@@ -351,6 +357,99 @@ def rag_query(req: RagQueryRequest):
         return JSONResponse(
             status_code=500, content={"detail": "检索失败", "reason": str(exc)}
         )
+
+
+# ---------- Agent runs：可取消、可重连的事件流 ----------
+_AGENT_MANAGER = None
+
+
+def _get_agent_manager():
+    global _AGENT_MANAGER
+    if _AGENT_MANAGER is None:
+        from agent_runs import RunManager
+
+        _AGENT_MANAGER = RunManager()
+    return _AGENT_MANAGER
+
+
+def _agent_event_stream(run_id: str, after: int):
+    manager = _get_agent_manager()
+    store = manager.store
+    last_seq = max(0, after)
+    deadline = time.time() + 120
+    last_heartbeat = time.time()
+    while True:
+        events = store.list_events(run_id, last_seq)
+        for event in events:
+            last_seq = event["id"]
+            yield f"id: {last_seq}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
+        run = store.get_run(run_id)
+        if not run:
+            yield _sse({"type": "run_error", "message": "run 不存在"})
+            return
+        if run["status"] in {"completed", "failed", "canceled"} and not events:
+            return
+        if time.time() > deadline:
+            yield _sse({"type": "run_error", "message": "事件流等待超时"})
+            return
+        if time.time() - last_heartbeat > 15:
+            # heartbeat 不写入数据库，也不占用 seq。
+            yield _sse({"type": "heartbeat"})
+            last_heartbeat = time.time()
+        time.sleep(0.15)
+
+
+@app.post("/api/agent/runs")
+def create_agent_run(req: AgentRunRequest):
+    message = (req.message or "").strip()
+    if not message:
+        return JSONResponse(status_code=400, content={"detail": "message 不能为空"})
+    run_id = _get_agent_manager().start(message, mode=req.mode)
+    return {"run_id": run_id, "status": "running"}
+
+
+@app.get("/api/agent/runs/{run_id}")
+def get_agent_run(run_id: str):
+    manager = _get_agent_manager()
+    run = manager.store.get_run(run_id)
+    if not run:
+        return JSONResponse(status_code=404, content={"detail": "run 不存在"})
+    return run
+
+
+@app.get("/api/agent/runs/{run_id}/events")
+def agent_run_events(run_id: str, after: int = 0, request: Request = None):
+    manager = _get_agent_manager()
+    if not manager.store.get_run(run_id):
+        return JSONResponse(status_code=404, content={"detail": "run 不存在"})
+    header_after = 0
+    if request is not None:
+        try:
+            header_after = int(request.headers.get("last-event-id", "0") or "0")
+        except ValueError:
+            header_after = 0
+    return StreamingResponse(
+        _agent_event_stream(run_id, max(after, header_after)),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.post("/api/agent/runs/{run_id}/cancel")
+def cancel_agent_run(run_id: str):
+    manager = _get_agent_manager()
+    if not manager.store.get_run(run_id):
+        return JSONResponse(status_code=404, content={"detail": "run 不存在"})
+    return {"run_id": run_id, "cancel_requested": manager.cancel(run_id)}
+
+
+@app.post("/api/agent/runs/{run_id}/regenerate")
+def regenerate_agent_run(run_id: str):
+    manager = _get_agent_manager()
+    new_id = manager.regenerate(run_id)
+    if not new_id:
+        return JSONResponse(status_code=404, content={"detail": "run 不存在"})
+    return {"run_id": new_id, "parent_id": run_id, "status": "running"}
 
 
 # ---------- 兜底：任何没匹配上的路径都自报"我收到了什么" ----------

@@ -135,7 +135,7 @@ cd frontend && pnpm dev    # /analysis 个股研究，/daily 每日复盘
 
 ```bash
 .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest   # 67 个用例：指标公式、报告/卡片契约、RAG 检索、Agent Loop、事实校验
+.venv/bin/python -m pytest   # 71 个用例：指标公式、报告/卡片契约、RAG 检索、Agent Loop、Run Store/SSE
 ```
 
 ## 7. 环境变量
@@ -164,6 +164,10 @@ cd frontend && pnpm dev    # /analysis 个股研究，/daily 每日复盘
 | `GET` | `/api/daily-review/latest` | 当前可复盘的最新交易日（避免默认填成还没有数据的今天） |
 | `POST` | `/api/rag/query` | 追问历史复盘，返回抽取式答案 + 引用原文 / 字符区间 |
 | `GET` | `/api/rag/stats` | RAG 索引状态：块数、报告数、日期、章节 |
+| `POST` | `/api/agent/runs` | 创建可恢复的 Agent Run |
+| `GET` | `/api/agent/runs/{id}/events?after=N` | 重放并继续订阅 Agent 事件流 |
+| `POST` | `/api/agent/runs/{id}/cancel` | 请求取消当前 Run |
+| `POST` | `/api/agent/runs/{id}/regenerate` | 基于原问题创建新 Run |
 | `GET` | `/api/metrics` | LLM 调用次数、成功率、平均 / 最慢耗时、token、最近几次调用 |
 | `GET` | `/health` | 健康检查 |
 
@@ -210,6 +214,24 @@ snapshot（采集盘面数据）→ indicators（计算情绪与板块指标）�
 
 结构、终止条件和测试说明见 [`agent_core/README.md`](agent_core/README.md)。
 
+### Agent Run Console（P0-3）
+
+`/agent` 页面演示可停止、断线重连、重新生成和工具执行时间线。
+后端把运行状态与事件写入 `market/logs/agent-runs.sqlite`，SSE 客户端使用
+`after=<last event id>` 从断点重放，不重复、不丢事件。
+
+```bash
+# 后端启动后打开
+open http://localhost:3000/agent
+```
+
+事件协议包括：
+
+```text
+run_started / assistant_delta / tool_started / tool_finished
+run_completed / run_canceled / run_error / heartbeat
+```
+
 ## 9. 分享卡片
 
 复盘结果会同时生成一张 Canvas 卡片（1080 宽、2 倍图，高度随内容自适应），
@@ -228,7 +250,7 @@ snapshot（采集盘面数据）→ indicators（计算情绪与板块指标）�
 
 | 手段 | 位置 | 覆盖什么 |
 | --- | --- | --- |
-| 单元测试 | `tests/`（67 用例） | 指标公式、报告/卡片字段契约、RAG 检索与引用、Agent Loop 终止/错误回填、事实校验、用量汇总 |
+| 单元测试 | `tests/`（71 用例） | 指标公式、报告/卡片字段契约、RAG 检索与引用、Agent Loop 终止/错误回填、Run Store/SSE 重放、事实校验、用量汇总 |
 | CI | `.github/workflows/ci.yml` | push / PR 跑 pytest + 前端 `tsc --noEmit` + `eslint` |
 | 数字校验 | `market/verify.py` | LLM 正文里的盘面数字必须能在快照中复现（阈值型表述除外） |
 | 用量观测 | `market/llm_client.py`、`GET /api/metrics` | 调用次数、成功率、耗时、token、失败原因 |

@@ -122,6 +122,50 @@ export type RagAnswer = {
   };
 };
 
+/** P0-3 Agent Run：事件带自增 id，重连时用 after=lastEventId。 */
+export type AgentEvent =
+  | { id?: number; type: "run_started"; run_id?: string; message?: string }
+  | { id?: number; type: "assistant_delta"; step?: number; delta: string }
+  | {
+      id?: number;
+      type: "tool_started";
+      step?: number;
+      call_id?: string;
+      tool: string;
+      arguments?: Record<string, unknown>;
+    }
+  | {
+      id?: number;
+      type: "tool_finished";
+      step?: number;
+      call_id?: string;
+      tool: string;
+      ok: boolean;
+      error_type?: string | null;
+      message?: string | null;
+    }
+  | {
+      id?: number;
+      type: "run_completed";
+      answer?: string;
+      stop_reason?: string;
+      steps?: number;
+      tool_calls?: number;
+    }
+  | { id?: number; type: "run_canceled"; answer?: string; stop_reason?: string }
+  | { id?: number; type: "run_error"; message?: string; stop_reason?: string }
+  | { id?: number; type: "heartbeat" };
+
+export type AgentRunInfo = {
+  run_id: string;
+  input: string;
+  mode: string;
+  status: "running" | "completed" | "failed" | "canceled";
+  stop_reason?: string | null;
+  answer?: string | null;
+  parent_id?: string | null;
+};
+
 /**
  * 每日复盘的阶段定义。
  *
@@ -275,4 +319,88 @@ export async function askDailyReport(
     throw new Error(detail);
   }
   return (await res.json()) as RagAnswer;
+}
+
+async function readSSEWithIds<T>(
+  res: Response,
+  onEvent: (event: T & { id?: number }) => void,
+): Promise<void> {
+  if (!res.ok || !res.body) throw new Error(`请求失败：HTTP ${res.status}`);
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const messages = buffer.split("\n\n");
+    buffer = messages.pop() ?? "";
+    for (const message of messages) {
+      let eventId: number | undefined;
+      const dataLines: string[] = [];
+      for (const line of message.split("\n")) {
+        if (line.startsWith("id:")) {
+          eventId = Number(line.slice(3).trim()) || undefined;
+        } else if (line.startsWith("data:")) {
+          dataLines.push(line.slice(5).trim());
+        }
+      }
+      if (!dataLines.length) continue;
+      try {
+        onEvent({ ...(JSON.parse(dataLines.join("\n")) as T), id: eventId });
+      } catch {
+        // 单条坏消息不影响后续事件。
+      }
+    }
+  }
+}
+
+export async function createAgentRun(
+  message: string,
+  mode = "demo",
+  signal?: AbortSignal,
+): Promise<{ run_id: string; status: string }> {
+  const res = await fetch(`${API_BASE}/api/agent/runs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message, mode }),
+    signal,
+  });
+  if (!res.ok) throw new Error(`启动失败：HTTP ${res.status}`);
+  return (await res.json()) as { run_id: string; status: string };
+}
+
+export async function streamAgentRun(
+  runId: string,
+  after: number,
+  onEvent: (event: AgentEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetch(
+    `${API_BASE}/api/agent/runs/${runId}/events?after=${after}`,
+    { signal },
+  );
+  await readSSEWithIds<AgentEvent>(res, onEvent);
+}
+
+export async function cancelAgentRun(runId: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/agent/runs/${runId}/cancel`, {
+    method: "POST",
+  });
+  if (!res.ok) throw new Error(`取消失败：HTTP ${res.status}`);
+}
+
+export async function regenerateAgentRun(
+  runId: string,
+): Promise<{ run_id: string; parent_id: string; status: string }> {
+  const res = await fetch(`${API_BASE}/api/agent/runs/${runId}/regenerate`, {
+    method: "POST",
+  });
+  if (!res.ok) throw new Error(`重新生成失败：HTTP ${res.status}`);
+  return (await res.json()) as {
+    run_id: string;
+    parent_id: string;
+    status: string;
+  };
 }
