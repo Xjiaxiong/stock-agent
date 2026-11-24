@@ -28,7 +28,8 @@ cd frontend && ../.venv/bin/python scripts/card-audit.py /tmp/card.json
 
 ## 仓库约定
 
-- `docs/`（个人文档 / 简历）与运行期产物 `logs/`、`market/logs/`、`.pytest_cache/` **不入库**。
+- `docs/`（个人文档 / 简历）与运行期产物 `logs/`、`market/logs/`、`.pytest_cache/` **不入库**；
+  `docs/learning/` 例外，作为学习过程归档保留。
 - `market/snapshots/*.json|md`、`market/reports/*.json|md` 是本地数据，不入库（只保留 `.gitkeep`）。
 - `.env` 只在仓库根放一份、且不入库；需要的 key 见 `.env.example`。
 - 提交信息用英文 Conventional Commits（`feat(scope): ...`），正文可用中文。

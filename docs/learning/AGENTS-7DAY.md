@@ -1,5 +1,7 @@
 # Stock Agent — 7-Day Agent Engineering & Productization Plan
 
+> **归档说明：** 本文保留原始 7 天学习计划与当时的路径上下文。当前产品代码、测试和启动方式请以根目录 [README](../../README.md) 为准。
+
 > **项目目标：**
 >
 > 用 7 天时间，从 Agent 基础概念开始，通过连续实战，完成一个可以运行、可以演示、可以继续产品化的 `stock-agent`。
