@@ -74,6 +74,86 @@ export type ShareCardData = {
   disclaimer: string;
 };
 
+/** 一条可核验的次日预测；factors / scenarios / sectors 都由后端结构化输出。 */
+export type TomorrowForecast = {
+  version: number;
+  trade_date: string;
+  valid_for: string;
+  direction: "偏强" | "震荡" | "偏弱";
+  confidence: string;
+  probabilities: Record<string, number>;
+  thesis: string;
+  factors: {
+    name: string;
+    signal: string;
+    evidence: string;
+  }[];
+  scenarios: {
+    name: string;
+    probability: number;
+    trigger: string;
+    market: string;
+    response: string;
+  }[];
+  sectors: {
+    name: string;
+    stance: string;
+    logic: string;
+    invalidation: string;
+  }[];
+  tactics: {
+    position: string;
+    approach: string;
+    do: string[];
+    avoid: string[];
+  };
+  message_context: string;
+  source: string;
+};
+
+export type ForecastAssessment = {
+  forecast_trade_date: string;
+  actual_trade_date: string;
+  prediction: {
+    direction: string;
+    confidence: string;
+    sectors: string[];
+    tactics: Record<string, unknown>;
+  };
+  actual: {
+    trade_date: string;
+    direction: string;
+    breadth: Record<string, unknown>;
+    emotion: Record<string, unknown>;
+    hot_sectors: string[];
+    stage?: string | null;
+  };
+  direction_hit: boolean;
+  sector_hit_rate_pct: number;
+  sector_hits: string[];
+  signal_hits: number;
+  score: number;
+  lessons: string[];
+};
+
+export type StrategySummary = {
+  available: boolean;
+  markdown: string;
+  label: string;
+  start: string;
+  end: string;
+  sample_count: number;
+  direction_hits: number;
+  direction_accuracy_pct: number | null;
+  avg_score: number | null;
+  sector_hit_rate_pct: number | null;
+  direction_counts: Record<string, number>;
+  actual_counts: Record<string, number>;
+  lessons: string[];
+  guidance: string[];
+  reason?: string;
+};
+
 /** 每日复盘的事件类型（后端 /api/daily-review） */
 export type DailyReviewEvent =
   | { type: "meta"; trade_date: string; note: string }
@@ -84,6 +164,8 @@ export type DailyReviewEvent =
       trade_date: string;
       note: string;
       card: ShareCardData;
+      forecast?: TomorrowForecast;
+      previous_assessment?: ForecastAssessment | null;
     }
   | { type: "error"; message: string };
 
@@ -281,14 +363,31 @@ export async function streamDailyReview(
   onEvent: (event: DailyReviewEvent) => void,
   signal?: AbortSignal,
   fresh = false,
+  context = "",
 ): Promise<void> {
   const res = await fetch(`${API_BASE}/api/daily-review`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ date: date || null, fresh }),
+    body: JSON.stringify({ date: date || null, fresh, context }),
     signal,
   });
   await readSSE<DailyReviewEvent>(res, onEvent);
+}
+
+/** 读取本周/本月的预测核验汇总。 */
+export async function fetchStrategy(
+  period: "week" | "month",
+  date?: string,
+  signal?: AbortSignal,
+): Promise<StrategySummary> {
+  const query = new URLSearchParams({ period });
+  if (date) query.set("date", date);
+  const res = await fetch(`${API_BASE}/api/strategy?${query.toString()}`, { signal });
+  const body = (await res.json()) as StrategySummary;
+  if (!res.ok) {
+    throw new Error(body.reason || `请求失败：HTTP ${res.status}`);
+  }
+  return body;
 }
 
 /**

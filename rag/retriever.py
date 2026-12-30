@@ -21,7 +21,7 @@ from .ingest import DEFAULT_INDEX_PATH, DEFAULT_REPORT_DIR, build_chunks, ensure
 _TOKEN_RE = re.compile(r"[a-z0-9]+(?:[._%/-][a-z0-9]+)*|[\u4e00-\u9fff]+")
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 _DATE_RE = re.compile(r"(20\d{2})[-/年](\d{1,2})[-/月](\d{1,2})")
-_SHORT_DATE_RE = re.compile(r"(?<!\d)(\d{1,2})[/月](\d{1,2})日?")
+_SHORT_DATE_RE = re.compile(r"(?<!\d)(\d{1,2})[/\-月](\d{1,2})日?")
 
 _STOP_CHARS = set("的了是在和与也就都而及或对从到为有无不这那其中上下")
 _SECTION_HINTS = {
@@ -93,7 +93,9 @@ def date_hints(text: str) -> list[str]:
     for match in _DATE_RE.finditer(normalized):
         year, month, day = match.groups()
         hints.append(f"{int(year):04d}-{int(month):02d}-{int(day):02d}")
-    for match in _SHORT_DATE_RE.finditer(normalized):
+    # 先屏蔽完整日期，避免 "2026-12-11" 又被短日期规则识别成 "-12-11"。
+    short_text = _DATE_RE.sub(" ", normalized)
+    for match in _SHORT_DATE_RE.finditer(short_text):
         month, day = match.groups()
         hints.append(f"-{int(month):02d}-{int(day):02d}")
     # 去重且保持顺序
@@ -154,8 +156,10 @@ class Retriever:
             for chunk in self.chunks
             if not hints or any(chunk["trade_date"].endswith(hint) for hint in hints)
         ]
-        # 明确写了日期时，先把范围收窄到这些日期；若日期写错导致没有匹配，
-        # 再退回全量，避免直接返回空结果。
+        # 明确写了日期时，日期是硬约束。目标日期没有已保存报告时返回空，
+        # 不能退回到其他日期；否则会把 10 月的板块内容答成 12 月的结论。
+        if hints and not hinted_chunks:
+            return []
         candidates = hinted_chunks or self.chunks
         terms = key_terms(query)
 

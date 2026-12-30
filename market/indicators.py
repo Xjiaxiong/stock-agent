@@ -14,10 +14,18 @@
 """
 
 import re
+import statistics
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 CN_TZ = ZoneInfo("Asia/Shanghai")
+
+MAJOR_INDEX_NAMES = {
+    "000001.SH": "上证指数",
+    "399001.SZ": "深证成指",
+    "399006.SZ": "创业板指",
+    "899050.BJ": "北证50",
+}
 
 # 连板天梯的板位顺序（上游固定返回这六个 key）
 BOARD_KEYS = ["two_board", "three_board", "four_board", "five_board", "six_board", "seven_over"]
@@ -127,6 +135,50 @@ def calc_breadth(market_snapshot: list, as_of: str | None = None, trade_date: st
         # 采样模式下按比例外推全市场家数（仅用于展示，非精确值）
         "limit_up_like_sampled": limit_up_like,
         "limit_down_like_sampled": limit_down_like,
+    }
+
+
+# ---------- 2b. 大盘指数 ----------
+
+
+def calc_market_indices(
+    rows: list | None,
+    as_of: str | None = None,
+    trade_date: str | None = None,
+) -> dict:
+    """整理三大指数与北证 50，供“大盘方向”和次日核验使用。"""
+    items = []
+    changes = []
+    for row in rows or []:
+        code = row.get("thscode")
+        change = row.get("price_change_ratio_pct")
+        if change is None:
+            continue
+        try:
+            change = round(float(change), 2)
+        except (TypeError, ValueError):
+            continue
+        changes.append(change)
+        items.append(
+            {
+                "thscode": code,
+                "name": MAJOR_INDEX_NAMES.get(code) or row.get("name") or code,
+                "change_pct": change,
+                "last_price": row.get("last_price"),
+                "open_price": row.get("open_price"),
+                "high_price": row.get("high_price"),
+                "low_price": row.get("low_price"),
+                "prev_price": row.get("prev_price"),
+                "turnover": row.get("turnover"),
+            }
+        )
+    return {
+        "as_of": as_of,
+        "is_stale": bool(as_of and trade_date and as_of != trade_date),
+        "items": items,
+        "avg_change_pct": round(statistics.fmean(changes), 2) if changes else None,
+        "up_count": len([value for value in changes if value > 0]),
+        "down_count": len([value for value in changes if value < 0]),
     }
 
 
@@ -698,6 +750,8 @@ def build_indicators(
     prev_snapshot: dict | None = None,
     concept_catalog: list | None = None,
     index_snapshot: list | None = None,
+    market_indices: list | None = None,
+    market_indices_as_of: str | None = None,
     prev_snapshots: list | None = None,
     breadth_as_of: str | None = None,
 ) -> dict:
@@ -710,6 +764,9 @@ def build_indicators(
         "computed_at": _now_iso(),
         "emotion": emotion,
         "breadth": breadth,
+        "market_indices": calc_market_indices(
+            market_indices, as_of=market_indices_as_of, trade_date=trade_date
+        ),
         "style": style,
         "hot_sectors": calc_hot_sectors(limit_up),
         "chain_leaders": calc_chain_leaders(limit_up),

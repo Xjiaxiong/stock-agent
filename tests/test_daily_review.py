@@ -136,6 +136,9 @@ def test_render_report_contains_all_sections():
     assert "特征词：" in report
     assert "### 板块点评" in report
     assert "20cm 龙头" in report or "10cm 龙头" in report
+    assert "## 七、明日应对（可核验预测）" in report
+    assert "## 八、风险提示" in report
+    assert "## 九、结论" in report
 
 
 def test_render_report_keeps_date_note():

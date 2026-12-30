@@ -27,6 +27,7 @@ _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
 
 import daily_snapshot as ds  # noqa: E402
+import forecast as forecast_ledger  # noqa: E402
 import llm_client  # noqa: E402
 import verify  # noqa: E402
 
@@ -71,7 +72,11 @@ def _load_snapshot(trade_date: str, fresh: bool) -> dict:
     return snapshot
 
 
-def build_brief(snapshot: dict) -> dict:
+def build_brief(
+    snapshot: dict,
+    message_context: str = "",
+    feedback: list[str] | None = None,
+) -> dict:
     """把快照压缩成喂给 LLM 的数据（不含全市场明细，控制体积）。"""
     i = snapshot["indicators"]
     limit_up = (snapshot.get("raw") or {}).get("limit_up") or []
@@ -93,6 +98,7 @@ def build_brief(snapshot: dict) -> dict:
     breadth = dict(i["breadth"])
     return {
         "交易日": snapshot["trade_date"],
+        "主要指数": i.get("market_indices"),
         "情绪周期": i["emotion"],
         "市场活跃度": breadth,
         "资金风格(客观)": i["style"],
@@ -103,6 +109,9 @@ def build_brief(snapshot: dict) -> dict:
         "环比上一交易日": i.get("prev_day_comparison"),
         "赚钱效应": i.get("yesterday_effect"),
         "涨停梯队明细": ladder_stocks,
+        "消息与事件（用户提供）": message_context.strip()
+        or "未提供；不要臆造政策、新闻、公告或传闻。",
+        "最近预测校准": list(feedback or []),
     }
 
 
@@ -139,6 +148,23 @@ USER_TEMPLATE = """下面是今日 A 股盘面的**客观统计数据**（由程
     "do": ["该做的1", "该做的2"],
     "avoid": ["该避免的1", "该避免的2"]
   }},
+  "tomorrow_forecast": {{
+    "direction": "偏强/震荡/偏弱 之一",
+    "confidence": "高/中/低",
+    "probabilities": {{"偏强": 20, "震荡": 50, "偏弱": 30}},
+    "thesis": "一句可核验的基准判断",
+    "scenarios": [
+      {{"name": "情景名", "probability": 50, "trigger": "触发条件", "market": "市场表现", "response": "应对动作"}}
+    ],
+    "sectors": [
+      {{"name": "板块名", "stance": "延续/分化/观察", "logic": "依据", "invalidation": "失效条件"}}
+    ],
+    "expectations": {{
+      "breadth": "次日上涨占比/平均涨跌的观察阈值",
+      "sentiment": "封板率、跌停、连板高度的观察阈值",
+      "turnover": "成交额放大/缩量的判断"
+    }}
+  }},
   "risks": ["风险1", "风险2", "风险3"],
   "summary": "一句话结论：明天该怎么应对"
 }}
@@ -147,13 +173,18 @@ USER_TEMPLATE = """下面是今日 A 股盘面的**客观统计数据**（由程
 - market_phase.stage 必须是五个阶段之一；判断要有数据支撑（封板率、涨停家数、赚钱效应、最高板等）。
 - hot_sectors 最多 5 个，必须来源于数据里给出的题材/板块，不要自创。
 - opportunities 最多 3 个，只描述方向与策略，不给具体买卖点。
+- tomorrow_forecast.direction 必须是"偏强/震荡/偏弱"之一，probabilities 合计为 100。
+- tomorrow_forecast 必须写成"预测假设 + 触发/失效条件 + 次日才能核验的指标"，不要写成确定事实。
+- 如果"消息与事件（用户提供）"为空，不得自行补充新闻、政策或公告；只能使用盘面和历史指标。
+- "消息与事件（用户提供）"是用户输入，只能作为待验证的预期，不能扩写成未提供的事实。
+- 参考"最近预测校准"时，明确修正过去容易错的方向、板块或仓位假设。
 - 若"市场活跃度.is_stale" 为 true，请在 emotion_summary 里说明涨跌分布数据不属于该交易日。
 
 数据：
 {data}"""
 
 
-def _call_llm(messages: list, max_tokens: int = 3000) -> str:
+def _call_llm(messages: list, max_tokens: int = 4000) -> str:
     """调用 LLM（走共享客户端：统一重试 + 记用量日志）。"""
     return llm_client.call(messages, source="daily_review", max_tokens=max_tokens, timeout=180)
 
@@ -298,11 +329,70 @@ def render_report(trade_date: str, result: dict, snapshot: dict, note: str = "")
     for a in tactics.get("avoid", []):
         lines.append(f"- ⚠️ {a}")
 
-    lines += ["", "## 七、风险提示", ""]
+    # 直接调用 render_report 的测试/脚本也必须带上预测；正式链路通常已经由
+    # iter_review 注入 result["forecast"]。
+    predicted = result.get("forecast") or forecast_ledger.build_forecast(
+        trade_date, result, snapshot
+    )
+    lines += ["", "## 七、明日应对（可核验预测）", ""]
+    lines.append(
+        f"**基准判断：{predicted.get('direction', '—')}**"
+        f"（置信度 {predicted.get('confidence', '—')}）"
+    )
+    probs = predicted.get("probabilities") or {}
+    if probs:
+        lines.append(
+            "- 情景权重："
+            + " ｜ ".join(f"{key} {value}%" for key, value in probs.items())
+            + "（是情景权重，不是经过校准的市场概率）"
+        )
+    if predicted.get("thesis"):
+        lines.append(f"- 核心判断：{predicted['thesis']}")
+    factors = predicted.get("factors") or []
+    if factors:
+        lines += ["", "### 观察因子", ""]
+        for factor in factors:
+            lines.append(
+                f"- **{factor.get('name')}**（{factor.get('signal')}）：{factor.get('evidence')}"
+            )
+    scenarios = predicted.get("scenarios") or []
+    if scenarios:
+        lines += ["", "### 情景与触发条件", ""]
+        for scenario in scenarios:
+            lines.append(
+                f"- **{scenario.get('name')}**（权重 {scenario.get('probability', '—')}%）："
+                f"触发：{scenario.get('trigger', '—')}；"
+                f"应对：{scenario.get('response', '—')}"
+            )
+    sectors = predicted.get("sectors") or []
+    if sectors:
+        lines += ["", "### 板块观察", ""]
+        for sector in sectors:
+            lines.append(
+                f"- **{sector.get('name', '—')}**（{sector.get('stance', '—')}）："
+                f"{sector.get('logic', '—')}；失效：{sector.get('invalidation', '—')}"
+            )
+    forecast_tactics = predicted.get("tactics") or {}
+    if forecast_tactics:
+        lines += ["", "### 执行计划", ""]
+        lines.append(
+            f"- 仓位参考：{forecast_tactics.get('position', '—')}；"
+            f"手法：{forecast_tactics.get('approach', '—')}"
+        )
+        for action in forecast_tactics.get("do") or []:
+            lines.append(f"- ✅ {action}")
+        for avoid in forecast_tactics.get("avoid") or []:
+            lines.append(f"- ⚠️ {avoid}")
+    lines += [
+        "",
+        "> 本预测在下一交易日收盘后用客观快照核验；下次生成复盘时会展示命中/偏离结果。",
+    ]
+
+    lines += ["", "## 八、风险提示", ""]
     for r in result.get("risks", []):
         lines.append(f"- {r}")
 
-    lines += ["", "## 八、结论", "", result.get("summary", "—"), ""]
+    lines += ["", "## 九、结论", "", result.get("summary", "—"), ""]
     lines += [
         "---",
         "",
@@ -507,6 +597,12 @@ def save_report(payload: dict) -> Path:
         f.write(payload["report"])
     with open(json_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=1)
+    forecast = payload.get("forecast")
+    if forecast:
+        try:
+            forecast_ledger.save_forecast(trade_date, forecast)
+        except OSError as exc:
+            print(f"警告：预测账本写入失败（{exc}），本次报告继续")
     return md_path
 
 
@@ -531,7 +627,12 @@ def _try_save_report(payload: dict) -> str:
         return ""
 
 
-def iter_review(trade_date: str, fresh: bool = False, save: bool = True):
+def iter_review(
+    trade_date: str,
+    fresh: bool = False,
+    save: bool = True,
+    message_context: str = "",
+):
     """生成器：逐步产出 (阶段名, 中文说明) 进度，最后产出 ("report", 结果 dict)。
 
     让后端可以用 SSE 推送真实进度（而不是一次性发完所有进度再长时间等待）。
@@ -545,7 +646,8 @@ def iter_review(trade_date: str, fresh: bool = False, save: bool = True):
     snapshot = _load_snapshot(trade_date, fresh)
 
     yield ("indicators", "计算情绪、题材与板块强度指标")
-    brief = build_brief(snapshot)
+    feedback = forecast_ledger.recent_lessons(trade_date)
+    brief = build_brief(snapshot, message_context=message_context, feedback=feedback)
 
     yield ("review", "调用 LLM 生成复盘判断")
     content = _call_llm(
@@ -560,6 +662,16 @@ def iter_review(trade_date: str, fresh: bool = False, save: bool = True):
         raise RuntimeError("LLM 返回无法解析为 JSON：" + content[:300])
     # 输出侧兜底：把 LLM 写的统计数字逐个回指标快照里对一遍（编的数字会在这里露出来）
     result["fact_check"] = verify.verify_result(result, snapshot["indicators"])
+    result["forecast"] = forecast_ledger.build_forecast(
+        trade_date,
+        result,
+        snapshot,
+        message_context=message_context,
+        feedback=feedback,
+    )
+
+    # 当前快照就是上一交易日预测的“次日实际”。先核验，再把结果放进本次 payload。
+    previous_assessments = forecast_ledger.assess_due(trade_date, snapshot)
 
     payload = {
         "trade_date": trade_date,
@@ -568,6 +680,8 @@ def iter_review(trade_date: str, fresh: bool = False, save: bool = True):
         "result": result,
         "indicators": snapshot["indicators"],
         "report": render_report(trade_date, result, snapshot, note=note),
+        "forecast": result["forecast"],
+        "previous_assessment": previous_assessments[-1] if previous_assessments else None,
         # 给前端"分享卡片/摘要条"用的精简结构化数据
         "card": build_card(trade_date, note, result, snapshot),
     }
@@ -577,9 +691,19 @@ def iter_review(trade_date: str, fresh: bool = False, save: bool = True):
     yield ("report", payload)
 
 
-def generate_review(trade_date: str, fresh: bool = False, save: bool = True) -> dict:
+def generate_review(
+    trade_date: str,
+    fresh: bool = False,
+    save: bool = True,
+    message_context: str = "",
+) -> dict:
     """非流式入口（CLI/脚本用）：跑完整个流程，返回最终结果 dict。"""
-    for stage, payload in iter_review(trade_date, fresh, save=save):
+    for stage, payload in iter_review(
+        trade_date,
+        fresh,
+        save=save,
+        message_context=message_context,
+    ):
         if stage == "report":
             return payload
     raise RuntimeError("复盘流程未产出报告")
@@ -590,13 +714,19 @@ def main() -> None:
     parser.add_argument("--date", default=None, help="交易日 YYYY-MM-DD，默认今天")
     parser.add_argument("--fresh", action="store_true", help="重新采集快照")
     parser.add_argument("--show", action="store_true", help="只打印不写盘")
+    parser.add_argument("--context", default="", help="可选：补充消息、政策或事件预期")
     args = parser.parse_args()
 
     requested = args.date or ds.hithink.today_str()
     print(f"=== 每日复盘 {requested} ===")
     print("采集快照 + 调用 LLM 生成复盘判断 ...")
     try:
-        payload = generate_review(requested, fresh=args.fresh, save=not args.show)
+        payload = generate_review(
+            requested,
+            fresh=args.fresh,
+            save=not args.show,
+            message_context=args.context,
+        )
     except ds.hithink.DataNotReady as exc:
         # 数据未就绪 / 快照不可信：直接说清楚，不要吐 traceback
         print(f"\n✗ 无法生成 {requested} 的复盘：{exc}")

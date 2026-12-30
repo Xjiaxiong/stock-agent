@@ -58,25 +58,25 @@ def collect(trade_date: str, sample_step: int) -> dict:
     第一步先取连板天梯并校验"目标日数据是否已生成"：涨停池在数据未生成时会
     静默回退到上一交易日，不先校验就会把昨天的盘面写成今天的快照。
     """
-    print(f"[1/6] 连板天梯（近 30 日，同时校验目标日数据是否已生成） ...")
+    print(f"[1/7] 连板天梯（近 30 日，同时校验目标日数据是否已生成） ...")
     ladder = hithink.fetch_limit_up_ladder()
     hithink.ensure_data_ready(trade_date, ladder=ladder)
     latest_ready = hithink.latest_ready_trade_date(ladder)
     print(f"      天数 {len(ladder.get('item') or [])}")
 
-    print(f"[2/6] 涨停池 ...")
+    print(f"[2/7] 涨停池 ...")
     limit_up = hithink.fetch_limit_up_pool(trade_date)
     print(f"      涨停/连板 {len(limit_up)} 只")
 
-    print(f"[3/6] 跌停池 ...")
+    print(f"[3/7] 跌停池 ...")
     limit_down = hithink.fetch_limit_down_pool(trade_date)
     print(f"      跌停 {len(limit_down)} 只")
 
-    print(f"[4/6] 炸板池 ...")
+    print(f"[4/7] 炸板池 ...")
     limit_break = hithink.fetch_limit_break_pool(trade_date)
     print(f"      炸板 {len(limit_break)} 只")
 
-    print(f"[5/6] 全市场快照（采样步长 {sample_step}） ...")
+    print(f"[5/7] 全市场快照（采样步长 {sample_step}） ...")
     snapshot, snapshot_as_of = hithink.fetch_market_snapshot(sample_step=sample_step)
     print(f"      采样 {len(snapshot)} 只（数据日期 {snapshot_as_of}）")
 
@@ -84,10 +84,19 @@ def collect(trade_date: str, sample_step: int) -> dict:
     # 会把昨天收盘的数据标成今天。真正代表这份分布的是"上游最新可用交易日"。
     breadth_as_of = latest_ready or snapshot_as_of
 
-    print(f"[6/6] 概念板块清单与快照（板块强度） ...")
+    print(f"[6/7] 概念板块清单与快照（板块强度） ...")
     catalog = hithink.fetch_index_catalog("cn_concept")
     index_snapshot = hithink.fetch_index_snapshot([x["thscode"] for x in catalog])
     print(f"      概念 {len(catalog)} 个，快照 {len(index_snapshot)} 条")
+
+    print(f"[7/7] 三大指数与北证 50 ...")
+    try:
+        market_indices = hithink.fetch_market_indices()
+        print(f"      指数 {len(market_indices)} 条")
+    except Exception as exc:
+        # 指数是增强信号，不能因为一个指数接口失败让整份复盘不可用。
+        market_indices = []
+        print(f"      指数快照不可用：{exc}")
     return {
         "limit_up": limit_up,
         "limit_down": limit_down,
@@ -98,6 +107,8 @@ def collect(trade_date: str, sample_step: int) -> dict:
         "market_snapshot_ts": snapshot_as_of,
         "concept_catalog": catalog,
         "index_snapshot": index_snapshot,
+        "market_indices": market_indices,
+        "market_indices_as_of": latest_ready or snapshot_as_of,
         # 取数时上游最新可用交易日：写进快照用于日后识别"是否在数据未生成时写的"
         "latest_ready_trade_date": latest_ready,
     }
@@ -115,6 +126,8 @@ def build_snapshot(trade_date: str, raw: dict, prev: dict | None, prev_snapshots
         prev_snapshot=prev,
         concept_catalog=raw.get("concept_catalog"),
         index_snapshot=raw.get("index_snapshot"),
+        market_indices=raw.get("market_indices"),
+        market_indices_as_of=raw.get("market_indices_as_of"),
         prev_snapshots=prev_snapshots,
         breadth_as_of=raw.get("market_snapshot_as_of"),
     )
@@ -143,6 +156,7 @@ def build_snapshot(trade_date: str, raw: dict, prev: dict | None, prev_snapshots
                 }
                 for r in raw["market_snapshot"]
             ],
+            "market_indices": raw.get("market_indices") or [],
         },
     }
 
@@ -203,6 +217,17 @@ def render_brief(snapshot: dict) -> str:
         lines.append(f"- 连板梯队：{dist}")
 
     lines += ["", "## 二、市场活跃度", ""]
+    indices = i.get("market_indices") or {}
+    if indices.get("items"):
+        index_text = " ｜ ".join(
+            f"{item['name']} {_fmt(item.get('change_pct'), '%')}"
+            for item in indices["items"]
+        )
+        lines.append(f"- 指数：{index_text}")
+        if indices.get("is_stale"):
+            lines.append(
+                f"- ⚠️ 指数快照日期为 {indices.get('as_of')}，并非 {snapshot['trade_date']}"
+            )
     lines += [
         f"- 上涨 {br['up_count']} / 下跌 {br['down_count']}（采样 {br['sampled_stocks']} 只）",
         f"- 上涨占比：{_fmt(br['up_ratio_pct'], '%')} ｜ 平均涨跌幅：{_fmt(br['avg_change_pct'], '%')}",
@@ -316,6 +341,21 @@ def main() -> None:
         print()
         print(f"已保存：{out_json}")
         print(f"已保存：{out_json.with_suffix('.md')}")
+        # 收盘快照也是上一交易日预测的实际结果：顺手核验，不必等下一次 LLM 复盘。
+        try:
+            import forecast as forecast_ledger
+
+            assessments = forecast_ledger.assess_due(snapshot["trade_date"], snapshot)
+            if assessments:
+                row = assessments[-1]
+                print(
+                    f"预测核验：{row.get('forecast_trade_date')} → "
+                    f"{row.get('actual_trade_date')}，"
+                    f"{'命中' if row.get('direction_hit') else '偏离'}，"
+                    f"分数 {row.get('score')}"
+                )
+        except Exception as exc:
+            print(f"警告：预测核验未完成（{exc}），不影响盘面快照")
 
 
 if __name__ == "__main__":

@@ -336,6 +336,7 @@ def answer_question(
     min_coverage: float = 0.4,
 ) -> dict:
     question = (question or "").strip()
+    requested_dates = date_hints(question)
     results = retriever.search(question, top_k=top_k)
     top = results[0] if results else {}
     strong_hit = any(
@@ -351,9 +352,19 @@ def answer_question(
         top and top.get("key_coverage", top.get("coverage", 0)) >= min_coverage
     )
     if not top or not (coverage_ok or strong_hit):
+        if requested_dates and not results:
+            labels = "、".join(
+                hint[1:] if hint.startswith("-") else hint for hint in requested_dates
+            )
+            answer = (
+                f"证据不足：已保存的复盘报告中不存在 {labels} 的资料，"
+                "无法查询该日的板块表现。"
+            )
+        else:
+            answer = "证据不足：当前复盘语料中找不到足够依据回答这个问题。"
         return {
             "question": question,
-            "answer": "证据不足：当前复盘语料中找不到足够依据回答这个问题。",
+            "answer": answer,
             "answerable": False,
             "mode": "insufficient",
             "citations": [],

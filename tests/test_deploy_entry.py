@@ -40,6 +40,7 @@ def test_entry_exposes_fastapi_app_with_all_routes():
         "/api/rag/query",
         "/api/rag/stats",
         "/api/metrics",
+        "/api/strategy",
     } <= routes
 
 
@@ -181,6 +182,46 @@ def test_rag_query_returns_answer_and_citations():
     assert body["citations"]
     assert body["check"]["citation_coverage"] == 1.0
     assert "retrieved" not in body
+
+
+def test_strategy_endpoint_aggregates_forecast_ledger(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    server = load_server()
+    import forecast as forecast_ledger
+
+    monkeypatch.setattr(
+        forecast_ledger,
+        "build_period_summary",
+        lambda period, as_of: {
+            "period": period,
+            "label": "2026-12-01 ~ 2026-12-07",
+            "start": "2026-12-01",
+            "end": "2026-12-07",
+            "sample_count": 3,
+            "direction_hits": 2,
+            "direction_accuracy_pct": 66.67,
+            "avg_score": 72.0,
+            "sector_hit_rate_pct": 60.0,
+            "direction_counts": {"偏强": 2},
+            "actual_counts": {"偏强": 2},
+            "lessons": [],
+            "guidance": ["防守优先"],
+            "assessments": [],
+        },
+    )
+    monkeypatch.setattr(
+        forecast_ledger,
+        "render_period_report",
+        lambda summary: "# 周度策略\n\n## 指导战略\n\n- 防守优先",
+    )
+    response = TestClient(server.app).get("/api/strategy?period=week&date=2026-12-04")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["available"] is True
+    assert body["sample_count"] == 3
+    assert "指导战略" in body["markdown"]
 
 
 def test_unknown_route_echoes_received_path():

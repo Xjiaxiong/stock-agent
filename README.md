@@ -1,6 +1,6 @@
 # Stock Research Agent
 
-**A 股 AI 投研 Agent｜Next.js + FastAPI + LangGraph + 自研 RAG（引用/评测）+ 手写 Agent Loop + 可恢复 SSE｜71 tests + CI**
+**A 股 AI 投研 Agent｜Next.js + FastAPI + LangGraph + 自研 RAG（引用/评测）+ 手写 Agent Loop + 可恢复 SSE + 预测核验闭环｜77 tests + CI**
 
 > 输入公司名或交易日，Agent 自动取数、计算指标、调用 LLM 做定性判断，产出可分享的研究报告与每日复盘卡片。**数字由代码计算，判断由模型完成，结论可回到原文复核。**
 
@@ -14,7 +14,7 @@
   <sub>每日复盘 → RAG 追问 → 可恢复 Agent Run</sub>
 </p>
 
-| 5.7k 行 | 21 条诊断集 | 71 测试 |
+| 5.7k 行 | 21 条诊断集 | 77 测试 |
 | ---: | ---: | ---: |
 | 产品代码，不含测试 | RAG 检索评测 | pytest + GitHub Actions CI |
 
@@ -34,6 +34,7 @@
 │  /api/daily-review      快照 → 指标 → LLM 判断 → 报告/卡片    │
 │  /api/rag/query         BM25 召回 → 证据抽取 → 引用校验       │
 │  /api/agent/runs        事件持久化 + 断线重连 + 重新生成       │
+│  /api/strategy          预测核验 → 周/月方向与操作方针         │
 └───────────┬──────────────────────────┬─────────────────────┘
             │                          │
 ┌───────────▼──────────┐    ┌──────────▼─────────────────────┐
@@ -100,6 +101,20 @@ Agent Run 支持停止、模拟断线、从最后一个事件重连和重新生�
 
 当前实现是纯 Python BM25，适合小语料、可离线运行和可解释评测。项目文档中已记录下一步：加入中文向量召回后，用 RRF 融合 BM25 与向量候选，再比较 Recall@5、MRR 和引用质量。
 
+### 预测核验闭环
+
+```text
+每日复盘
+  → 结构化明日预测（方向 / 情景 / 板块 / 触发条件 / 仓位）
+  → 下一次收盘快照
+  → 客观核验（方向命中 / 板块命中 / 情绪信号 / 分数）
+  → 校准下一日提示词
+  → 按周 / 月聚合操作方针
+```
+
+预测会写入 `market/forecasts/`；账号没有提供消息面数据时，系统会明确标注“未提供”，
+用户可以在页面补充新闻/政策/事件预期，系统不会把未提供的内容当作事实。
+
 ## 关键设计决策
 
 1. **算数字和做判断彻底分层**：`market/indicators.py` 不调用 LLM，LLM 只拿指标做定性推理。
@@ -114,11 +129,12 @@ Agent Run 支持停止、模拟断线、从最后一个事件重连和重新生�
 ```text
 backend/          FastAPI + LangGraph 个股研究链路 + 工具层
 market/           同花顺取数 / 指标 / 复盘 / 校验 / LLM 客户端
+market/forecast.py 预测账本：方向 / 板块 / 次日核验 / 周月策略
 rag/              报告切块 / BM25 / 引用 / 21 条诊断集 / 评测报告
 agent_core/       手写 Agent Loop：注册 / 循环 / 终止 / 错误回填 / trace
 frontend/         Next.js 前端、分享卡片引擎、类型契约
 api/index.py      Vercel 后端入口
-tests/            pytest：71 个离线用例
+tests/            pytest：77 个离线用例
 mcp-server/       独立 MCP 演示模块
 docs/learning/    7 天学习过程（代码、理论、learning log）
 assets/readme/    README 演示截图与 GIF
@@ -136,7 +152,7 @@ assets/readme/    README 演示截图与 GIF
 | 数据 | 同花顺金融数据 API（行情 / 财务 / 新闻 / 涨停池 / 概念指数） |
 | 分享卡片 | 自研 Canvas 排版引擎（1080 宽 × 2 倍图） |
 | 检索 | 纯 Python BM25 + 章节/日期规则；向量混合检索为后续增强 |
-| 质量 | pytest（71 用例）+ GitHub Actions（pytest / tsc / eslint） |
+| 质量 | pytest（77 用例）+ GitHub Actions（pytest / tsc / eslint） |
 
 ## 本地开发
 
@@ -162,6 +178,9 @@ cd frontend && pnpm dev
 - `/analysis`：个股研究
 - `/daily`：每日复盘、分享卡片、RAG 追问
 - `/agent`：可恢复 Agent Run Console
+
+每日复盘页面可以补充盘后消息/政策/事件预期；预测账本默认写入
+`market/forecasts/`，可用 `FORECAST_DIR` 指向其他可写目录。
 
 ### 测试
 
@@ -191,10 +210,11 @@ cd frontend && pnpm exec tsc --noEmit && pnpm lint
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | `POST` | `/api/analysis` | 个股研究，SSE 推送 7 个节点进度 |
-| `POST` | `/api/daily-review` | 每日复盘，SSE：`meta` → 3 阶段 → `report + card` |
+| `POST` | `/api/daily-review` | 每日复盘，SSE：`meta` → 3 阶段 → `report + card + forecast` |
 | `GET` | `/api/daily-review/latest` | 当前可复盘的最新交易日 |
 | `POST` | `/api/rag/query` | 追问历史复盘，返回答案、引用原文与字符区间 |
 | `GET` | `/api/rag/stats` | RAG 索引状态 |
+| `GET` | `/api/strategy?period=week` / `month` | 聚合预测核验，返回周/月策略和操作方针 |
 | `POST` | `/api/agent/runs` | 创建可恢复 Agent Run |
 | `GET` | `/api/agent/runs/{id}/events?after=N` | 从断点重放并继续订阅事件 |
 | `POST` | `/api/agent/runs/{id}/cancel` | 请求取消当前 Run |
@@ -247,7 +267,7 @@ BM25 Top 20 + 向量 Top 20
 
 | 手段 | 位置 | 覆盖什么 |
 | --- | --- | --- |
-| 单元测试 | `tests/`（71 用例） | 指标公式、报告/卡片契约、RAG 检索与引用、Agent Loop、Run Store/SSE、事实校验、用量汇总 |
+| 单元测试 | `tests/`（77 用例） | 指标公式、报告/卡片契约、RAG 检索与引用、预测核验与周/月策略、Agent Loop、Run Store/SSE、事实校验、用量汇总 |
 | CI | `.github/workflows/ci.yml` | push / PR 跑 pytest + 前端 `tsc --noEmit` + `eslint` |
 | 数字校验 | `market/verify.py` | LLM 正文里的盘面数字必须能在快照中复现 |
 | 用量观测 | `market/llm_client.py`、`/api/metrics` | 调用次数、成功率、耗时、token、失败原因 |

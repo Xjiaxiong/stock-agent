@@ -27,6 +27,7 @@ print(len(h.fetch_limit_up_pool('2026-09-11')))
 | `fetch_hot_stocks(kind)` | `/api/a-share/special-data/hot-stock-list` 等 | 热股榜 / 飙升榜 |
 | `fetch_index_catalog(tag)` | `/api/a-share-index/catalog/ths-index-list` | 同花顺概念/行业板块清单 |
 | `fetch_index_snapshot(codes)` | `/api/a-share-index/prices/snapshot` | 板块/指数行情快照 |
+| `fetch_market_indices()` | `/api/a-share-index/prices/snapshot` | 上证 / 深证 / 创业板 / 北证 50 大盘快照 |
 | `fetch_market_snapshot(step)` | `/api/a-share/prices/snapshot` | 全市场行情快照（支持采样） |
 
 ## 约定

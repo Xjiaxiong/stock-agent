@@ -383,3 +383,17 @@ def fetch_index_snapshot(thscodes: list) -> list:
         )
         items.extend(data.get("item") or [])
     return items
+
+
+# 三大指数 + 北证 50。接口返回的是最新快照，历史回填时会由上层标记 stale。
+MAJOR_INDEX_CODES = (
+    "000001.SH",  # 上证指数
+    "399001.SZ",  # 深证成指
+    "399006.SZ",  # 创业板指
+    "899050.BJ",  # 北证 50
+)
+
+
+def fetch_market_indices() -> list:
+    """获取大盘指数快照；与板块快照分开，便于预测层单独判断大盘方向。"""
+    return fetch_index_snapshot(list(MAJOR_INDEX_CODES))

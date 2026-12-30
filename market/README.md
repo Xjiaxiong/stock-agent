@@ -1,8 +1,9 @@
 # 每日盘面复盘 Agent（第一步：情绪指标）
 
-目标：每天用真实市场数据判断**市场阶段 → 热点板块 → 风格 → 机会点 → 操作手法**。
+目标：每天用真实市场数据判断**市场阶段 → 热点板块 → 风格 → 机会点 → 操作手法**，
+并把“明日应对”写成次日可核验的预测，再按周/月校准模型和操作方针。
 
-当前进度：**情绪指标 + 板块强度 + LLM 每日复盘报告均已可用**，并已接入后端与前端。
+当前进度：**情绪指标 + 板块强度 + LLM 每日复盘 + 次日核验 + 周/月策略均已可用**。
 
 ## 目录
 
@@ -12,8 +13,10 @@
 | `indicators.py` | 计算层：全市场 → 客观指标（纯函数，可单测） |
 | `daily_snapshot.py` | 编排：取数 → 算指标 → 落盘 → 生成可读简报 |
 | `daily_review.py` | 判断层：把指标交给 LLM，产出《每日复盘与明日计划》 |
+| `forecast.py` | 预测账本：结构化明日预测、次日评估、周/月策略汇总 |
 | `snapshots/` | 每日快照（`{日期}.json` 完整数据、`{日期}.md` 简报、`latest.json`） |
 | `reports/` | 每日复盘报告（`{日期}.md` 可读报告、`{日期}.json` 结构化结果） |
+| `forecasts/` | 预测与核验结果（运行期数据，不入库） |
 
 ## 怎么跑
 
@@ -29,6 +32,11 @@ cd ~/Desktop/LEARN/self-projects/stock-agent
 .venv/bin/python market/daily_review.py                    # 复用当天快照
 .venv/bin/python market/daily_review.py --fresh            # 重新采集后再复盘
 .venv/bin/python market/daily_review.py --date 2026-09-14
+
+# 预测核验 + 周/月策略
+.venv/bin/python market/forecast.py --period week --date 2026-12-04
+.venv/bin/python market/forecast.py --period month --date 2026-12-04 --json
+.venv/bin/python market/forecast.py --sync          # 收盘快照后补齐次日核验
 ```
 
 前提：项目根目录 `.env` 中已配置 `HITHINK_FINANCE_API_KEY`。
@@ -43,13 +51,16 @@ curl -s http://127.0.0.1:8000/api/daily-review/latest
 # 后端 SSE 接口（本地）
 curl -N -X POST http://127.0.0.1:8000/api/daily-review \
   -H 'Content-Type: application/json' \
-  -d '{"date":"2026-09-14","fresh":false}'
+  -d '{"date":"2026-09-14","fresh":false,"context":"可选：盘后政策或事件预期"}'
+
+# 周/月预测核验策略
+curl -s 'http://127.0.0.1:8000/api/strategy?period=week&date=2026-12-04'
 ```
 
 SSE 事件顺序：`meta`（这次实际用哪一天 + 为什么）→ `progress`×3 → `report`。
 `report` 事件里除了 Markdown 报告，还带一份 `card` 结构化摘要（市场阶段/一句话结论/
 四个关键数字+环比/核心依据/热点板块/核心龙头/明日应对/风险），前端用它画"分享卡片"，
-导出成一张 PNG。
+以及 `forecast`（次日可核验预测）和 `previous_assessment`（上一交易日核验结果）。
 
 前端页面：`http://localhost:3000/daily`（首页也有入口）。进去会先问
 `/api/daily-review/latest`，把日期框填成"最近一个已收盘的交易日"，所以 9/15 早上
@@ -101,7 +112,7 @@ SSE 事件顺序：`meta`（这次实际用哪一天 + 为什么）→ `progress
 
 ```bash
 .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest   # 30 个用例：情绪/广度公式、板别判定、龙头同链合并与排序、报告与卡片契约、事实校验
+.venv/bin/python -m pytest   # 77 个用例：情绪/广度公式、预测核验、板别判定、龙头同链合并与排序、报告与卡片契约、事实校验
 ```
 
 `.github/workflows/ci.yml` 在 push / PR 时跑两件事：`pytest` 与前端
@@ -167,5 +178,5 @@ CLI 退出码 2 且**不写任何文件**；日期不在交易日历里同样拒
 
 1. 定时触发：收盘后自动运行（cron / 定时任务），并把报告推到前端。
 2. 周期位置：用更多历史快照算"情绪温度曲线"，判断当前处于周期的哪个位置。
-3. 次日验证：接入集合竞价接口，检验昨日判断是否成立。
+3. 集合竞价与盘中确认：把预测触发条件接入竞价/盘中数据，区分“收盘后判断”和“次日执行”。
 4. 龙虎榜与资金：用 `dragon-tiger-list` 区分机构/游资风格，增强风格判断。

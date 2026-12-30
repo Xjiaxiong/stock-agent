@@ -16,6 +16,9 @@ market/snapshots/*.md
 market/reports/*.json
 market/reports/*.md
 !market/reports/.gitkeep
+market/forecasts/*.json
+market/forecasts/*.md
+!market/forecasts/.gitkeep
 
 # 个人文档（简历等）不入库；只保留学习归档
 docs/*

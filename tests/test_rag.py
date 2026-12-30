@@ -69,6 +69,8 @@ def test_tokenizer_and_date_hints():
     assert "封板" in tokenize("2026-10-16 封板率")
     assert "2026-10-16" in date_hints("看 2026-10-16 的复盘")
     assert "-09-16" in date_hints("比较 9/16 和 9/17")
+    assert date_hints("12-11日什么板块涨的最好") == ["-12-11"]
+    assert date_hints("2026-12-11") == ["2026-12-11"]
 
 
 def test_date_filter_returns_the_requested_day(tmp_path):
@@ -118,6 +120,20 @@ def test_unanswerable_question_is_not_forced(tmp_path):
 
     assert result["answerable"] is False
     assert "证据不足" in result["answer"]
+    assert result["citations"] == []
+
+
+def test_missing_explicit_date_does_not_fallback_to_other_reports(tmp_path):
+    """12-11 没有资料时必须拒答，不能拿 10 月/11 月的板块内容冒充。"""
+    retriever = Retriever(chunks_for(tmp_path))
+
+    results = retriever.search("12-11日什么板块涨的最好", top_k=5)
+    result = answer_question("12-11日什么板块涨的最好", retriever)
+
+    assert results == []
+    assert result["answerable"] is False
+    assert "12-11" in result["answer"]
+    assert "不存在" in result["answer"]
     assert result["citations"] == []
 
 

@@ -14,15 +14,19 @@
 import { useEffect, useRef, useState } from "react";
 
 import AgentProgress from "@/components/AgentProgress";
+import ForecastView from "@/components/ForecastView";
 import RagFollowUp from "@/components/RagFollowUp";
 import ReportView from "@/components/ReportView";
 import ShareCard from "@/components/ShareCard";
+import StrategyPanel from "@/components/StrategyPanel";
 import {
   DAILY_STEPS,
   fetchLatestTradeDate,
   streamDailyReview,
   type DailyReviewEvent,
+  type ForecastAssessment,
   type ShareCardData,
+  type TomorrowForecast,
 } from "@/lib/api";
 
 type StepStatus = "done" | "running" | "pending";
@@ -37,10 +41,13 @@ function todayString(): string {
 export default function DailyPage() {
   const [date, setDate] = useState(todayString());
   const [fresh, setFresh] = useState(true);
+  const [context, setContext] = useState("");
   const [loading, setLoading] = useState(false);
   const [report, setReport] = useState("");
   /** 结构化摘要（画分享卡片用） */
   const [card, setCard] = useState<ShareCardData | null>(null);
+  const [forecast, setForecast] = useState<TomorrowForecast | null>(null);
+  const [previousAssessment, setPreviousAssessment] = useState<ForecastAssessment | null>(null);
   const [error, setError] = useState("");
   /** 本次复盘实际使用的数据日期（可能与输入框不同：今天数据没生成时会落到最近交易日） */
   const [dataDate, setDataDate] = useState("");
@@ -77,6 +84,8 @@ export default function DailyPage() {
     } else if (event.type === "report") {
       setReport(event.report);
       setCard(event.card);
+      setForecast(event.forecast ?? null);
+      setPreviousAssessment(event.previous_assessment ?? null);
       setDataDate(event.trade_date);
       setDateNote(event.note);
       setLoading(false);
@@ -92,6 +101,8 @@ export default function DailyPage() {
 
     setReport("");
     setCard(null);
+    setForecast(null);
+    setPreviousAssessment(null);
     setError("");
     setStartedNodes([]);
     setLoading(true);
@@ -101,7 +112,7 @@ export default function DailyPage() {
     abortRef.current = controller;
 
     try {
-      await streamDailyReview(date, handleEvent, controller.signal, fresh);
+      await streamDailyReview(date, handleEvent, controller.signal, fresh, context);
     } catch (err) {
       if ((err as Error).name !== "AbortError") {
         setError(err instanceof Error ? err.message : String(err));
@@ -164,6 +175,17 @@ export default function DailyPage() {
         </button>
       </form>
 
+      <label className="flex flex-col gap-1.5 text-sm text-zinc-600">
+        <span>补充消息/事件预期（可选）</span>
+        <textarea
+          value={context}
+          onChange={(event) => setContext(event.target.value)}
+          rows={3}
+          placeholder="例如：盘后政策、产业催化、公司公告、外围市场或你希望纳入判断的事件。未填写时系统只使用盘面与历史数据。"
+          className="w-full resize-y rounded-lg border border-zinc-300 px-3.5 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+        />
+      </label>
+
       {(dataDate || dateNote) && (
         <p className="text-sm text-zinc-600">
           {dataDate && (
@@ -193,7 +215,11 @@ export default function DailyPage() {
 
       {report && <ReportView report={report} />}
 
+      {forecast && <ForecastView forecast={forecast} previous={previousAssessment} />}
+
       <RagFollowUp currentDate={dataDate || date} />
+
+      <StrategyPanel currentDate={dataDate || date} />
     </main>
   );
 }

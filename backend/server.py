@@ -184,6 +184,7 @@ def metrics():
 class DailyReviewRequest(BaseModel):
     date: str | None = None  # 交易日 YYYY-MM-DD，缺省用今天
     fresh: bool = False  # 是否重新采集盘面快照
+    context: str = ""  # 可选：用户提供的新闻、政策或事件预期
 
 
 class RagQueryRequest(BaseModel):
@@ -197,7 +198,7 @@ class AgentRunRequest(BaseModel):
     mode: str = "demo"  # demo / live
 
 
-def run_daily_review(trade_date: str, fresh: bool):
+def run_daily_review(trade_date: str, fresh: bool, context: str = ""):
     """同步生成器：逐步产出复盘进度与最终报告。"""
     if not MARKET_AVAILABLE:
         yield _sse({
@@ -207,7 +208,11 @@ def run_daily_review(trade_date: str, fresh: bool):
         return
     try:
         # iter_review 每完成一个阶段就产出一条事件，节点完成后才推送该节点的进度
-        for stage, payload in market_review.iter_review(trade_date, fresh=fresh):
+        for stage, payload in market_review.iter_review(
+            trade_date,
+            fresh=fresh,
+            message_context=context,
+        ):
             if stage == "report":
                 yield _sse({
                     "type": "report",
@@ -216,6 +221,9 @@ def run_daily_review(trade_date: str, fresh: bool):
                     "note": payload.get("note", ""),
                     # 结构化摘要：前端用它画"关键结论"摘要条和分享卡片
                     "card": payload.get("card") or {},
+                    # 次日可核验预测与上一交易日核验结果
+                    "forecast": payload.get("forecast") or {},
+                    "previous_assessment": payload.get("previous_assessment"),
                 })
             elif stage == "meta":
                 # 让前端在采集开始前就知道"这次复盘实际用的是哪一天的数据"
@@ -268,10 +276,42 @@ def analysis(req: AnalysisRequest):
 def daily_review(req: DailyReviewRequest):
     trade_date = (req.date or "").strip() or datetime.now().strftime("%Y-%m-%d")
     return StreamingResponse(
-        run_daily_review(trade_date, req.fresh),
+        run_daily_review(trade_date, req.fresh, req.context),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@app.get("/api/strategy")
+def strategy(
+    period: str = "week",
+    date: str | None = None,
+):
+    """按周/月聚合预测核验结果，给出方向、仓位和操作方针。"""
+    if not MARKET_AVAILABLE:
+        return {
+            "available": False,
+            "reason": f"每日复盘模块不可用：{MARKET_IMPORT_ERROR}",
+        }
+    if period not in ("week", "month"):
+        return JSONResponse(
+            status_code=400,
+            content={"detail": "period 只能是 week 或 month"},
+        )
+    try:
+        from forecast import build_period_summary, render_period_report
+
+        summary = build_period_summary(period=period, as_of=date)
+        return {
+            "available": True,
+            "markdown": render_period_report(summary),
+            **summary,
+        }
+    except Exception as exc:
+        return JSONResponse(
+            status_code=500,
+            content={"available": False, "reason": str(exc)},
+        )
 
 
 # ---------- RAG：复盘报告追问 ----------
